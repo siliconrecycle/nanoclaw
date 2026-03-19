@@ -13,12 +13,24 @@ export class FeishuChannel implements Channel {
   private connected = false;
   private accessToken: FeishuAccessToken | null = null;
   private onMessage: (chatJid: string, message: NewMessage) => void;
-  private onChatMetadata: (chatJid: string, timestamp: string, name?: string, channel?: string, isGroup?: boolean) => void;
+  private onChatMetadata: (
+    chatJid: string,
+    timestamp: string,
+    name?: string,
+    channel?: string,
+    isGroup?: boolean,
+  ) => void;
   private registeredGroups: () => Record<string, any>;
 
   constructor(opts: {
     onMessage: (chatJid: string, message: NewMessage) => void;
-    onChatMetadata: (chatJid: string, timestamp: string, name?: string, channel?: string, isGroup?: boolean) => void;
+    onChatMetadata: (
+      chatJid: string,
+      timestamp: string,
+      name?: string,
+      channel?: string,
+      isGroup?: boolean,
+    ) => void;
     registeredGroups: () => Record<string, any>;
   }) {
     this.onMessage = opts.onMessage;
@@ -32,7 +44,9 @@ export class FeishuChannel implements Channel {
     const verificationToken = process.env.FEISHU_VERIFICATION_TOKEN;
 
     if (!appId || !appSecret) {
-      logger.error('Feishu channel: FEISHU_APP_ID or FEISHU_APP_SECRET not set');
+      logger.error(
+        'Feishu channel: FEISHU_APP_ID or FEISHU_APP_SECRET not set',
+      );
       return;
     }
 
@@ -45,7 +59,9 @@ export class FeishuChannel implements Channel {
 
         // TODO: Start webhook server or WebSocket connection
         // For now, we only support sending messages, not receiving
-        logger.warn('Feishu channel: Receiving messages not yet implemented. Need webhook setup.');
+        logger.warn(
+          'Feishu channel: Receiving messages not yet implemented. Need webhook setup.',
+        );
       } else {
         logger.error('Feishu channel: Failed to obtain access token');
         this.connected = false;
@@ -76,7 +92,7 @@ export class FeishuChannel implements Channel {
         },
         {
           headers: { 'Content-Type': 'application/json; charset=utf-8' },
-        }
+        },
       );
 
       if (response.data.code === 0) {
@@ -124,13 +140,13 @@ export class FeishuChannel implements Channel {
         },
         {
           headers: {
-            'Authorization': `Bearer ${token}`,
+            Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json; charset=utf-8',
           },
           params: {
             receive_id_type: 'chat_id',
           },
-        }
+        },
       );
 
       if (response.data.code !== 0) {
