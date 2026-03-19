@@ -112,15 +112,34 @@ Run `npx tsx setup/index.ts --step container -- --runtime <chosen>` and parse th
 
 **If TEST_OK=false but BUILD_OK=true:** The image built but won't run. Check logs — common cause is runtime not fully started. Wait a moment and retry the test.
 
-## 4. Claude Authentication (No Script)
+## 4. Model Authentication (No Script)
 
 If HAS_ENV=true from step 2, read `.env` and check for `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`. If present, confirm with user: keep or reconfigure?
 
-AskUserQuestion: Claude subscription (Pro/Max) vs Anthropic API key?
+AskUserQuestion: Choose model provider:
+- Claude subscription (Pro/Max) — uses Claude Code with OAuth token
+- Anthropic API — uses official Anthropic API with API key
+- Third-party compatible API — uses Anthropic-compatible API (DeepSeek, Ollama, Together AI, etc.)
 
 **Subscription:** Tell user to run `claude setup-token` in another terminal, copy the token, add `CLAUDE_CODE_OAUTH_TOKEN=<token>` to `.env`. Do NOT collect the token in chat.
 
-**API key:** Tell user to add `ANTHROPIC_API_KEY=<key>` to `.env`.
+**Anthropic API:** Tell user to add `ANTHROPIC_API_KEY=<key>` to `.env`. The default `ANTHROPIC_BASE_URL=https://api.anthropic.com` will be used.
+
+**Third-party API:**
+1. Ask user for API endpoint URL (e.g., `https://api.deepseek.com`, `http://localhost:11434/v1` for Ollama)
+2. Ask user for API key (if required by the service)
+3. Add to `.env`:
+   ```
+   ANTHROPIC_BASE_URL=<endpoint-url>
+   ANTHROPIC_API_KEY=<api-key>
+   ```
+
+Note: The API must be compatible with the Anthropic API format. Check provider documentation for compatibility.
+
+**Optional Ollama host:** If using Ollama with Docker/Apple Container, ask user if they want to set a custom `OLLAMA_HOST`. Default is `http://host.docker.internal:11434` (Docker) or `http://localhost:11434` (Apple Container). Add to `.env` if needed:
+```
+OLLAMA_HOST=<your-ollama-host>
+```
 
 ## 5. Set Up Channels
 

@@ -11,3 +11,6 @@
 import './telegram.js';
 
 // whatsapp
+
+// feishu
+import './feishu.js';
