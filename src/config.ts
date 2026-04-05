@@ -52,6 +52,7 @@ export const CREDENTIAL_PROXY_PORT = parseInt(
   process.env.CREDENTIAL_PROXY_PORT || '3001',
   10,
 );
+// NOTE: ONECLI is not used - we use the native credential proxy instead
 export const MAX_MESSAGES_PER_PROMPT = Math.max(
   1,
   parseInt(process.env.MAX_MESSAGES_PER_PROMPT || '10', 10) || 10,
@@ -67,8 +68,16 @@ function escapeRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function isASCII(str: string): boolean {
+  return /[\x00-\x7F]*/.test(str);
+}
+
 export function buildTriggerPattern(trigger: string): RegExp {
-  return new RegExp(`^${escapeRegex(trigger.trim())}\\b`, 'i');
+  const trimmed = trigger.trim();
+  // \b only works for ASCII word boundaries; for non-ASCII (e.g., Chinese),
+  // use a lookahead for whitespace or end-of-string
+  const suffix = isASCII(trimmed) ? '\\b' : '(?=\\s|$)';
+  return new RegExp(`^${escapeRegex(trimmed)}${suffix}`, 'i');
 }
 
 export const DEFAULT_TRIGGER = `@${ASSISTANT_NAME}`;
