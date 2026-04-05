@@ -8,13 +8,13 @@ import os from 'os';
 import { logger } from './logger.js';
 
 /** The container runtime binary name. */
-export const CONTAINER_RUNTIME_BIN = 'docker';
+export const CONTAINER_RUNTIME_BIN = 'container';
 
 /** CLI args needed for the container to resolve the host gateway. */
 export function hostGatewayArgs(): string[] {
-  // On Linux, host.docker.internal isn't built-in — add it explicitly
+  // Apple Container uses host.containers.internal for host access
   if (os.platform() === 'linux') {
-    return ['--add-host=host.docker.internal:host-gateway'];
+    return ['--add-host=host.containers.internal:host-gateway'];
   }
   return [];
 }
@@ -38,7 +38,8 @@ export function stopContainer(name: string): void {
 /** Ensure the container runtime is running, starting it if needed. */
 export function ensureContainerRuntimeRunning(): void {
   try {
-    execSync(`${CONTAINER_RUNTIME_BIN} info`, {
+    // Apple Container uses 'list' instead of 'info' for health check
+    execSync(`${CONTAINER_RUNTIME_BIN} list`, {
       stdio: 'pipe',
       timeout: 10000,
     });
@@ -58,10 +59,10 @@ export function ensureContainerRuntimeRunning(): void {
       '║  Agents cannot run without a container runtime. To fix:        ║',
     );
     console.error(
-      '║  1. Ensure Docker is installed and running                     ║',
+      '║  1. Ensure Apple Container is installed                        ║',
     );
     console.error(
-      '║  2. Run: docker info                                           ║',
+      '║  2. Run: container system start                                ║',
     );
     console.error(
       '║  3. Restart NanoClaw                                           ║',
@@ -78,11 +79,19 @@ export function ensureContainerRuntimeRunning(): void {
 /** Kill orphaned NanoClaw containers from previous runs. */
 export function cleanupOrphans(): void {
   try {
-    const output = execSync(
-      `${CONTAINER_RUNTIME_BIN} ps --filter name=nanoclaw- --format '{{.Names}}'`,
-      { stdio: ['pipe', 'pipe', 'pipe'], encoding: 'utf-8' },
-    );
-    const orphans = output.trim().split('\n').filter(Boolean);
+    // Apple Container uses 'list' instead of 'ps', output format is different
+    const output = execSync(`${CONTAINER_RUNTIME_BIN} list`, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      encoding: 'utf-8',
+    });
+    // Parse container names from list output (name is first column)
+    const orphans = output
+      .trim()
+      .split('\n')
+      .slice(1) // Skip header
+      .filter((line) => line.trim())
+      .map((line) => line.trim().split(/\s+/)[0])
+      .filter((name) => name && name.startsWith('nanoclaw-'));
     for (const name of orphans) {
       try {
         stopContainer(name);
