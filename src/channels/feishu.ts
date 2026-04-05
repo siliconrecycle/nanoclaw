@@ -1,17 +1,14 @@
-import axios from 'axios';
 import { Channel, NewMessage } from '../types.js';
 import { registerChannel } from './registry.js';
+import { readEnvFile } from '../env.js';
 import { logger } from '../logger.js';
-
-interface FeishuAccessToken {
-  token: string;
-  expire: number; // timestamp in seconds
-}
+import * as lark from '@larksuiteoapi/node-sdk';
 
 export class FeishuChannel implements Channel {
   name = 'feishu';
   private connected = false;
-  private accessToken: FeishuAccessToken | null = null;
+  private client: lark.Client | null = null;
+  private wsClient: lark.WSClient | null = null;
   private onMessage: (chatJid: string, message: NewMessage) => void;
   private onChatMetadata: (
     chatJid: string,
@@ -39,80 +36,130 @@ export class FeishuChannel implements Channel {
   }
 
   async connect(): Promise<void> {
-    const appId = process.env.FEISHU_APP_ID;
-    const appSecret = process.env.FEISHU_APP_SECRET;
-    const verificationToken = process.env.FEISHU_VERIFICATION_TOKEN;
+    const envVars = readEnvFile(['FEISHU_APP_ID', 'FEISHU_APP_SECRET', 'FEISHU_VERIFICATION_TOKEN']);
+    const appId = envVars.FEISHU_APP_ID || process.env.FEISHU_APP_ID;
+    const appSecret = envVars.FEISHU_APP_SECRET || process.env.FEISHU_APP_SECRET;
 
     if (!appId || !appSecret) {
-      logger.error(
-        'Feishu channel: FEISHU_APP_ID or FEISHU_APP_SECRET not set',
-      );
+      logger.error('Feishu channel: FEISHU_APP_ID or FEISHU_APP_SECRET not set');
       return;
     }
 
     try {
-      // Try to get access token to validate credentials
-      const token = await this.getAccessToken();
-      if (token) {
-        this.connected = true;
-        logger.info('Feishu channel connected (credentials validated)');
+      // Create Lark/Feishu client
+      this.client = new lark.Client({
+        appId,
+        appSecret,
+        appType: lark.AppType.SelfBuild,
+      });
 
-        // TODO: Start webhook server or WebSocket connection
-        // For now, we only support sending messages, not receiving
-        logger.warn(
-          'Feishu channel: Receiving messages not yet implemented. Need webhook setup.',
-        );
-      } else {
-        logger.error('Feishu channel: Failed to obtain access token');
-        this.connected = false;
-      }
+      this.connected = true;
+      logger.info('Feishu channel connected (credentials validated)');
+
+      // Start WebSocket connection for receiving messages
+      this.startWebSocket(appId, appSecret);
     } catch (error) {
       logger.error(`Feishu channel connection failed: ${error}`);
       this.connected = false;
     }
   }
 
-  private async getAccessToken(): Promise<string | null> {
-    const appId = process.env.FEISHU_APP_ID;
-    const appSecret = process.env.FEISHU_APP_SECRET;
-
-    if (!appId || !appSecret) return null;
-
-    // Check if token is still valid (with 60s buffer)
-    if (this.accessToken && this.accessToken.expire > Date.now() / 1000 + 60) {
-      return this.accessToken.token;
-    }
-
+  private async startWebSocket(appId: string, appSecret: string): Promise<void> {
     try {
-      const response = await axios.post(
-        'https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal/',
-        {
-          app_id: appId,
-          app_secret: appSecret,
-        },
-        {
-          headers: { 'Content-Type': 'application/json; charset=utf-8' },
-        },
-      );
+      this.wsClient = new lark.WSClient({
+        appId,
+        appSecret,
+      });
 
-      if (response.data.code === 0) {
-        this.accessToken = {
-          token: response.data.tenant_access_token,
-          expire: Date.now() / 1000 + response.data.expire,
-        };
-        return this.accessToken.token;
-      } else {
-        logger.error(`Feishu token API error: ${response.data.msg}`);
-        return null;
-      }
+      this.wsClient.start({
+        eventDispatcher: new lark.EventDispatcher({}).register({
+          'im.message.receive_v1': async (data: any) => {
+            const event = data;
+            const message = event.message;
+            const sender = event.sender;
+
+            if (!message || !sender) return;
+
+            const chatId = message.chat_id;
+            const content = this.parseMessageContent(message);
+            const senderName = sender.sender_id?.union_id ||
+                              sender.sender_id?.open_id ||
+                              sender.sender_id?.user_id || 'unknown';
+            const timestamp = new Date(parseInt(message.create_time)).toISOString();
+
+            if (!content) {
+              logger.debug('Feishu: Empty message content, skipping');
+              return;
+            }
+
+            // Translate @mention of bot to trigger pattern (@Andy)
+            const translatedContent = this.translateMentions(content);
+
+            logger.info(
+              { chatId, sender: senderName, content: translatedContent.slice(0, 50) },
+              'Feishu message received',
+            );
+
+            // Notify channel callback
+            const chatJid = `feishu:${chatId}`;
+
+            // Store chat metadata FIRST (required for foreign key constraint)
+            this.onChatMetadata(chatJid, timestamp, chatId, 'feishu', true);
+
+            // Then store the message
+            this.onMessage(chatJid, {
+              id: message.message_id,
+              content: translatedContent,
+              sender: senderName,
+              sender_name: senderName,
+              timestamp,
+              is_from_me: false,
+              is_bot_message: false,
+              chat_jid: chatJid,
+            });
+          },
+        }),
+      });
+
+      logger.info('Feishu WebSocket started');
     } catch (error) {
-      logger.error(`Feishu token request failed: ${error}`);
+      logger.error(`Feishu WebSocket setup failed: ${error}`);
+    }
+  }
+
+  private translateMentions(content: string): string {
+    // Feishu mentions format: @_user_X (where X is a number or ID)
+    // Replace any @_user_X with @白泽 (trigger pattern)
+    // In Feishu group chats, when user @mentions the bot, it shows as @_user_1, @_user_2 etc.
+    const mentionPattern = /@_user_\w+/g;
+    return content.replace(mentionPattern, '@白泽');
+  }
+
+  private parseMessageContent(message: any): string | null {
+    try {
+      const contentType = message.message_type;
+      const content = JSON.parse(message.content);
+
+      switch (contentType) {
+        case 'text':
+          return content.text || '';
+        case 'post':
+          // Rich text post - extract text content
+          return JSON.stringify(content);
+        case 'image':
+          return '[图片]';
+        case 'file':
+          return '[文件]';
+        default:
+          return `[${contentType}]`;
+      }
+    } catch {
       return null;
     }
   }
 
   async sendMessage(jid: string, text: string): Promise<void> {
-    if (!this.connected) {
+    if (!this.connected || !this.client) {
       logger.error('Feishu channel not connected');
       return;
     }
@@ -124,33 +171,20 @@ export class FeishuChannel implements Channel {
       return;
     }
 
-    const token = await this.getAccessToken();
-    if (!token) {
-      logger.error('Feishu channel: No access token available');
-      return;
-    }
-
     try {
-      const response = await axios.post(
-        'https://open.feishu.cn/open-apis/im/v1/messages',
-        {
+      const response = await this.client.im.message.create({
+        params: {
+          receive_id_type: 'chat_id',
+        },
+        data: {
           receive_id: chatId,
           msg_type: 'text',
           content: JSON.stringify({ text }),
         },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json; charset=utf-8',
-          },
-          params: {
-            receive_id_type: 'chat_id',
-          },
-        },
-      );
+      });
 
-      if (response.data.code !== 0) {
-        logger.error(`Feishu API error: ${response.data.msg}`);
+      if (response.code !== 0) {
+        logger.error(`Feishu API error: ${response.msg}`);
       }
     } catch (error) {
       logger.error(`Feishu sendMessage failed: ${error}`);
@@ -167,21 +201,22 @@ export class FeishuChannel implements Channel {
 
   async disconnect(): Promise<void> {
     this.connected = false;
-    this.accessToken = null;
+    if (this.wsClient) {
+      // WSClient doesn't have a disconnect method, just stop the process
+      this.wsClient = null;
+    }
+    this.client = null;
     logger.info('Feishu channel disconnected');
   }
-
-  // Feishu doesn't support typing indicators via API
-  // async setTyping(jid: string, isTyping: boolean): Promise<void> {}
-
-  // TODO: Implement syncGroups to fetch chat names
-  // async syncGroups(force: boolean): Promise<void> {}
 }
 
 // Self-registration
 registerChannel('feishu', (opts) => {
   // Only instantiate if credentials are present
-  if (process.env.FEISHU_APP_ID && process.env.FEISHU_APP_SECRET) {
+  const envVars = readEnvFile(['FEISHU_APP_ID', 'FEISHU_APP_SECRET']);
+  const appId = envVars.FEISHU_APP_ID || process.env.FEISHU_APP_ID;
+  const appSecret = envVars.FEISHU_APP_SECRET || process.env.FEISHU_APP_SECRET;
+  if (appId && appSecret) {
     return new FeishuChannel(opts);
   }
   return null;

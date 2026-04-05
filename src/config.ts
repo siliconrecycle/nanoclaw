@@ -69,7 +69,7 @@ function escapeRegex(str: string): string {
 }
 
 function isASCII(str: string): boolean {
-  return /[\x00-\x7F]*/.test(str);
+  return /^[\x00-\x7F]*$/.test(str);
 }
 
 export function buildTriggerPattern(trigger: string): RegExp {
