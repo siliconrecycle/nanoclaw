@@ -81,6 +81,7 @@ export class FeishuChannel implements Channel {
             if (!message || !sender) return;
 
             const chatId = message.chat_id;
+            const chatType = message.chat_type; // 'p2p' for direct message, 'group' for group chat
             const content = this.parseMessageContent(message);
             const senderName = sender.sender_id?.union_id ||
                               sender.sender_id?.open_id ||
@@ -96,7 +97,7 @@ export class FeishuChannel implements Channel {
             const translatedContent = this.translateMentions(content);
 
             logger.info(
-              { chatId, sender: senderName, content: translatedContent.slice(0, 50) },
+              { chatId, chatType, sender: senderName, content: translatedContent.slice(0, 50) },
               'Feishu message received',
             );
 
@@ -104,7 +105,9 @@ export class FeishuChannel implements Channel {
             const chatJid = `feishu:${chatId}`;
 
             // Store chat metadata FIRST (required for foreign key constraint)
-            this.onChatMetadata(chatJid, timestamp, chatId, 'feishu', true);
+            // isGroup=false for p2p (direct) chats so no trigger is required
+            const isGroup = chatType === 'group';
+            this.onChatMetadata(chatJid, timestamp, chatId, 'feishu', isGroup);
 
             // Then store the message
             this.onMessage(chatJid, {
@@ -185,6 +188,8 @@ export class FeishuChannel implements Channel {
 
       if (response.code !== 0) {
         logger.error(`Feishu API error: ${response.msg}`);
+      } else {
+        logger.info({ chatId, textLength: text.length }, 'Feishu message sent');
       }
     } catch (error) {
       logger.error(`Feishu sendMessage failed: ${error}`);

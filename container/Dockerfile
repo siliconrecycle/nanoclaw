@@ -3,7 +3,7 @@
 
 FROM node:22-slim
 
-# Install system dependencies for Chromium
+# Install system dependencies for Chromium and Bun
 RUN apt-get update && apt-get install -y \
     chromium \
     fonts-liberation \
@@ -23,7 +23,13 @@ RUN apt-get update && apt-get install -y \
     libxshmfence1 \
     curl \
     git \
+    unzip \
     && rm -rf /var/lib/apt/lists/*
+
+# Install Bun runtime for claude-dev
+RUN curl -fsSL https://bun.sh/install | bash && \
+    mv ~/.bun/bin/bun /usr/local/bin/bun && \
+    bun --version
 
 # Set Chromium path for agent-browser
 ENV AGENT_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium
@@ -40,6 +46,13 @@ COPY agent-runner/package*.json ./
 
 # Install dependencies
 RUN npm install
+
+# Copy skills to a location in PATH
+COPY skills/git-clone/clone.sh /usr/local/bin/git-clone
+
+# Copy claude-dev runner script
+COPY skills/claude-dev/claude-dev-run.sh /usr/local/bin/claude-dev
+RUN chmod +x /usr/local/bin/claude-dev
 
 # Copy source code
 COPY agent-runner/ ./
