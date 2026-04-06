@@ -56,7 +56,8 @@ COPY skills/claude-dev-builder/build.sh /usr/local/bin/claude-dev-build
 COPY skills/claude-dev-tester/test.sh /usr/local/bin/claude-dev-test
 COPY skills/claude-dev-deployer/deploy.sh /usr/local/bin/claude-dev-deploy
 COPY skills/claude-dev-workflow/cycle.sh /usr/local/bin/claude-dev-cycle
-RUN chmod +x /usr/local/bin/claude-dev /usr/local/bin/claude-dev-build /usr/local/bin/claude-dev-test /usr/local/bin/claude-dev-deploy /usr/local/bin/claude-dev-cycle
+COPY skills/claude-dev-git/git-manager.sh /usr/local/bin/claude-dev-git
+RUN chmod +x /usr/local/bin/claude-dev /usr/local/bin/claude-dev-build /usr/local/bin/claude-dev-test /usr/local/bin/claude-dev-deploy /usr/local/bin/claude-dev-cycle /usr/local/bin/claude-dev-git
 
 # Create nanoclaw config directory for API settings
 RUN mkdir -p /etc/nanoclaw

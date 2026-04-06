@@ -1,6 +1,6 @@
 #!/bin/bash
 # Claude Dev Self-Improvement Workflow
-# Orchestrates the develop-build-test-deploy cycle
+# Orchestrates the develop-build-test-deploy cycle with Git safety
 
 set -e
 
@@ -9,6 +9,7 @@ AUTO=false
 PROMPT=""
 STATE_DIR="/workspace/extra/.claude-dev-cycle"
 BINARY_PATH="/workspace/extra/workspace/claude-dev/claude"
+FEATURE_NAME=""
 
 # Initialize state directory
 init_state() {
@@ -16,6 +17,17 @@ init_state() {
   if [ ! -f "$STATE_DIR/current-phase" ]; then
     echo "idle" > "$STATE_DIR/current-phase"
   fi
+}
+
+# Generate feature name from prompt
+generate_feature_name() {
+  local prompt="$1"
+  # Extract key words, limit length, replace spaces with dashes
+  echo "$prompt" | tr '[:upper:]' '[:lower:]' | \
+    sed 's/[^a-z0-9]/-/g' | \
+    sed 's/--*/-/g' | \
+    sed 's/^-//;s/-$//' | \
+    cut -c1-40
 }
 
 # Get current phase
@@ -40,6 +52,19 @@ develop_phase() {
   set_phase "develop"
   echo "📝 Development Phase"
   echo "   Prompt: $PROMPT"
+  echo ""
+
+  # Generate feature name from prompt
+  FEATURE_NAME=$(generate_feature_name "$PROMPT")
+
+  # Start git branch for this development
+  echo "🌿 Creating feature branch: $FEATURE_NAME"
+  claude-dev-git start "$FEATURE_NAME" || {
+    echo "⚠️  Git branch setup failed, continuing anyway..."
+  }
+
+  echo ""
+  echo "   Feature: $FEATURE_NAME"
   echo ""
 
   # Use current claude-dev to develop
@@ -87,6 +112,10 @@ test_phase() {
   if claude-dev-test --binary "$binary"; then
     touch "$binary.tested"
     echo "passed" > "$STATE_DIR/test-results"
+
+    # Mark as tested in git
+    claude-dev-git mark-tested "${PROMPT:-Development complete}"
+
     echo ""
     echo "✅ All tests passed"
 
@@ -98,7 +127,9 @@ test_phase() {
     echo "failed" > "$STATE_DIR/test-results"
     echo ""
     echo "❌ Tests failed"
-    echo "   Fix issues and retry: claude-dev-cycle --phase build"
+    echo "   Options:"
+    echo "     1. Fix and retry: claude-dev-cycle --phase build"
+    echo "     2. Abort: claude-dev-git abort"
     exit 1
   fi
 }
@@ -114,7 +145,23 @@ deploy_phase() {
     binary=$(cat "$STATE_DIR/last-binary")
   fi
 
+  # Merge git branch first
+  echo "🔀 Merging feature branch..."
+  claude-dev-git merge || {
+    echo "❌ Merge failed. Options:"
+    echo "   1. Fix conflicts manually, then: claude-dev-git merge --force"
+    echo "   2. Abort: claude-dev-git abort"
+    exit 1
+  }
+
+  echo ""
+  echo "📦 Deploying binary..."
   claude-dev-deploy --binary "$binary"
+
+  # Cleanup feature branch
+  echo ""
+  echo "🧹 Cleaning up..."
+  claude-dev-git cleanup
 
   echo "$binary" > "$STATE_DIR/deployed-version"
   echo "deployed" > "$STATE_DIR/current-phase"
