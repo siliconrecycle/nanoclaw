@@ -52,7 +52,11 @@ COPY skills/git-clone/clone.sh /usr/local/bin/git-clone
 
 # Copy claude-dev runner script
 COPY skills/claude-dev/claude-dev-run.sh /usr/local/bin/claude-dev
-RUN chmod +x /usr/local/bin/claude-dev
+COPY skills/claude-dev-builder/build.sh /usr/local/bin/claude-dev-build
+COPY skills/claude-dev-tester/test.sh /usr/local/bin/claude-dev-test
+COPY skills/claude-dev-deployer/deploy.sh /usr/local/bin/claude-dev-deploy
+COPY skills/claude-dev-workflow/cycle.sh /usr/local/bin/claude-dev-cycle
+RUN chmod +x /usr/local/bin/claude-dev /usr/local/bin/claude-dev-build /usr/local/bin/claude-dev-test /usr/local/bin/claude-dev-deploy /usr/local/bin/claude-dev-cycle
 
 # Create nanoclaw config directory for API settings
 RUN mkdir -p /etc/nanoclaw
