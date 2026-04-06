@@ -36,12 +36,19 @@ export class FeishuChannel implements Channel {
   }
 
   async connect(): Promise<void> {
-    const envVars = readEnvFile(['FEISHU_APP_ID', 'FEISHU_APP_SECRET', 'FEISHU_VERIFICATION_TOKEN']);
+    const envVars = readEnvFile([
+      'FEISHU_APP_ID',
+      'FEISHU_APP_SECRET',
+      'FEISHU_VERIFICATION_TOKEN',
+    ]);
     const appId = envVars.FEISHU_APP_ID || process.env.FEISHU_APP_ID;
-    const appSecret = envVars.FEISHU_APP_SECRET || process.env.FEISHU_APP_SECRET;
+    const appSecret =
+      envVars.FEISHU_APP_SECRET || process.env.FEISHU_APP_SECRET;
 
     if (!appId || !appSecret) {
-      logger.error('Feishu channel: FEISHU_APP_ID or FEISHU_APP_SECRET not set');
+      logger.error(
+        'Feishu channel: FEISHU_APP_ID or FEISHU_APP_SECRET not set',
+      );
       return;
     }
 
@@ -64,7 +71,10 @@ export class FeishuChannel implements Channel {
     }
   }
 
-  private async startWebSocket(appId: string, appSecret: string): Promise<void> {
+  private async startWebSocket(
+    appId: string,
+    appSecret: string,
+  ): Promise<void> {
     try {
       this.wsClient = new lark.WSClient({
         appId,
@@ -83,10 +93,14 @@ export class FeishuChannel implements Channel {
             const chatId = message.chat_id;
             const chatType = message.chat_type; // 'p2p' for direct message, 'group' for group chat
             const content = this.parseMessageContent(message);
-            const senderName = sender.sender_id?.union_id ||
-                              sender.sender_id?.open_id ||
-                              sender.sender_id?.user_id || 'unknown';
-            const timestamp = new Date(parseInt(message.create_time)).toISOString();
+            const senderName =
+              sender.sender_id?.union_id ||
+              sender.sender_id?.open_id ||
+              sender.sender_id?.user_id ||
+              'unknown';
+            const timestamp = new Date(
+              parseInt(message.create_time),
+            ).toISOString();
 
             if (!content) {
               logger.debug('Feishu: Empty message content, skipping');
@@ -97,7 +111,12 @@ export class FeishuChannel implements Channel {
             const translatedContent = this.translateMentions(content);
 
             logger.info(
-              { chatId, chatType, sender: senderName, content: translatedContent.slice(0, 50) },
+              {
+                chatId,
+                chatType,
+                sender: senderName,
+                content: translatedContent.slice(0, 50),
+              },
               'Feishu message received',
             );
 

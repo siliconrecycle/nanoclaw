@@ -14,7 +14,9 @@ export const CONTAINER_RUNTIME_BIN = 'container';
 /** Hostname or IP containers use to reach the host machine. */
 // Apple Container: use the gateway IP directly (host.containers.internal not auto-resolved)
 export const CONTAINER_HOST_GATEWAY =
-  CONTAINER_RUNTIME_BIN === 'container' ? '192.168.64.1' : 'host.docker.internal';
+  CONTAINER_RUNTIME_BIN === 'container'
+    ? '192.168.64.1'
+    : 'host.docker.internal';
 
 /**
  * Address the credential proxy binds to.

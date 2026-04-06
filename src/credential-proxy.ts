@@ -80,9 +80,10 @@ export function startCredentialProxy(
         }
 
         // Combine upstream URL path with request URL (e.g., /coding + /v1/messages)
-        const upstreamPath = upstreamUrl.pathname === '/'
-          ? req.url
-          : upstreamUrl.pathname + req.url;
+        const upstreamPath =
+          upstreamUrl.pathname === '/'
+            ? req.url
+            : upstreamUrl.pathname + req.url;
 
         const upstream = makeRequest(
           {

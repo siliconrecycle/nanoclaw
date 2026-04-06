@@ -54,6 +54,9 @@ COPY skills/git-clone/clone.sh /usr/local/bin/git-clone
 COPY skills/claude-dev/claude-dev-run.sh /usr/local/bin/claude-dev
 RUN chmod +x /usr/local/bin/claude-dev
 
+# Create nanoclaw config directory for API settings
+RUN mkdir -p /etc/nanoclaw
+
 # Copy source code
 COPY agent-runner/ ./
 
