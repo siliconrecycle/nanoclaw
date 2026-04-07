@@ -24,6 +24,7 @@ RUN apt-get update && apt-get install -y \
     curl \
     git \
     unzip \
+    tmux \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Bun runtime for claude-dev
