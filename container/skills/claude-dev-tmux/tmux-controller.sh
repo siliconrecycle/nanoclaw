@@ -5,8 +5,8 @@
 set -e
 
 CLAUDE_DEV_DIR="/workspace/extra/workspace/claude-dev"
-WORKTREE_BASE="/tmp/claude-dev-worktrees"
-STATE_DIR="/tmp/claude-dev-tmux-state"
+WORKTREE_BASE="/workspace/group/claude-dev-worktrees"
+STATE_DIR="/workspace/group/.claude-dev-tmux"
 MAX_SESSIONS=5
 SESSION_TIMEOUT=1800  # 30 minutes
 
