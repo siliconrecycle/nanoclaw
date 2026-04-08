@@ -3,19 +3,57 @@
  * All runtime-specific logic lives here so swapping runtimes means changing one file.
  */
 import { execSync } from 'child_process';
+import fs from 'fs';
 import os from 'os';
 
 import { logger } from './logger.js';
 
 /** The container runtime binary name. */
-export const CONTAINER_RUNTIME_BIN = 'docker';
+export const CONTAINER_RUNTIME_BIN = 'container';
+
+/** Hostname or IP containers use to reach the host machine. */
+// Apple Container: use the gateway IP directly (host.containers.internal not auto-resolved)
+export const CONTAINER_HOST_GATEWAY =
+  CONTAINER_RUNTIME_BIN === 'container'
+    ? '192.168.64.1'
+    : 'host.docker.internal';
+
+/**
+ * Address the credential proxy binds to.
+ * Docker Desktop (macOS): 127.0.0.1 — the VM routes host.docker.internal to loopback.
+ * Docker (Linux): bind to the docker0 bridge IP so only containers can reach it,
+ *   falling back to 0.0.0.0 if the interface isn't found.
+ */
+export const PROXY_BIND_HOST =
+  process.env.CREDENTIAL_PROXY_HOST || detectProxyBindHost();
+
+function detectProxyBindHost(): string {
+  // Apple Container: bind to 0.0.0.0 so containers can reach via gateway
+  if (CONTAINER_RUNTIME_BIN === 'container') return '0.0.0.0';
+
+  if (os.platform() === 'darwin') return '127.0.0.1';
+
+  // WSL uses Docker Desktop (same VM routing as macOS) — loopback is correct.
+  // Check /proc filesystem, not env vars — WSL_DISTRO_NAME isn't set under systemd.
+  if (fs.existsSync('/proc/sys/fs/binfmt_misc/WSLInterop')) return '127.0.0.1';
+
+  // Bare-metal Linux: bind to the docker0 bridge IP instead of 0.0.0.0
+  const ifaces = os.networkInterfaces();
+  const docker0 = ifaces['docker0'];
+  if (docker0) {
+    const ipv4 = docker0.find((a) => a.family === 'IPv4');
+    if (ipv4) return ipv4.address;
+  }
+  return '0.0.0.0';
+}
 
 /** CLI args needed for the container to resolve the host gateway. */
 export function hostGatewayArgs(): string[] {
-  // On Linux, host.docker.internal isn't built-in — add it explicitly
-  if (os.platform() === 'linux') {
-    return ['--add-host=host.docker.internal:host-gateway'];
+  // Apple Container: no need for --add-host, we use the gateway IP directly
+  if (CONTAINER_RUNTIME_BIN === 'container') {
+    return [];
   }
+  // Docker Desktop on macOS: host.docker.internal is automatically resolved
   return [];
 }
 
@@ -38,7 +76,8 @@ export function stopContainer(name: string): void {
 /** Ensure the container runtime is running, starting it if needed. */
 export function ensureContainerRuntimeRunning(): void {
   try {
-    execSync(`${CONTAINER_RUNTIME_BIN} info`, {
+    // Apple Container uses 'list' instead of 'info' for health check
+    execSync(`${CONTAINER_RUNTIME_BIN} list`, {
       stdio: 'pipe',
       timeout: 10000,
     });
@@ -58,10 +97,10 @@ export function ensureContainerRuntimeRunning(): void {
       '║  Agents cannot run without a container runtime. To fix:        ║',
     );
     console.error(
-      '║  1. Ensure Docker is installed and running                     ║',
+      '║  1. Ensure Apple Container is installed                        ║',
     );
     console.error(
-      '║  2. Run: docker info                                           ║',
+      '║  2. Run: container system start                                ║',
     );
     console.error(
       '║  3. Restart NanoClaw                                           ║',
@@ -78,11 +117,19 @@ export function ensureContainerRuntimeRunning(): void {
 /** Kill orphaned NanoClaw containers from previous runs. */
 export function cleanupOrphans(): void {
   try {
-    const output = execSync(
-      `${CONTAINER_RUNTIME_BIN} ps --filter name=nanoclaw- --format '{{.Names}}'`,
-      { stdio: ['pipe', 'pipe', 'pipe'], encoding: 'utf-8' },
-    );
-    const orphans = output.trim().split('\n').filter(Boolean);
+    // Apple Container uses 'list' instead of 'ps', output format is different
+    const output = execSync(`${CONTAINER_RUNTIME_BIN} list`, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      encoding: 'utf-8',
+    });
+    // Parse container names from list output (name is first column)
+    const orphans = output
+      .trim()
+      .split('\n')
+      .slice(1) // Skip header
+      .filter((line) => line.trim())
+      .map((line) => line.trim().split(/\s+/)[0])
+      .filter((name) => name && name.startsWith('nanoclaw-'));
     for (const name of orphans) {
       try {
         stopContainer(name);
