@@ -2,11 +2,16 @@
 // Each import triggers the channel module's registerChannel() call.
 
 // discord
+import './discord.js';
 
 // gmail
 
 // slack
 
 // telegram
+import './telegram.js';
 
 // whatsapp
+
+// feishu
+import './feishu.js';
